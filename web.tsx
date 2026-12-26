@@ -1,6 +1,7 @@
 // The coordinator plugin on the page: the coordinated workspace's look and make form, the Coordinator's Settings part
-// (its goal and limit), the app (a chat beside its threads, or at home the reader's coordinators), its tile on Home,
-// how reports and the agents' tools look in a transcript, and the plugin's texts.
+// (its goal), what a place may override of it, the app (a chat beside its threads, or at home the
+// reader's coordinators), its tile on Home, how reports and the agents' tools look in a transcript, and the plugin's
+// texts.
 
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import {
@@ -22,11 +23,14 @@ import {
 	CoordinatorApp,
 	CoordinatorKind,
 	CoordinatorToolsKind,
+	FIRST_SETTINGS,
 	ReportEntry,
+	SettingsKind,
 } from "./contract.ts";
 import { CoordinatorTile } from "./home-tile.tsx";
 import { CoordinatorMake } from "./make.tsx";
 import { messages } from "./messages.ts";
+import { PLACE_SETTINGS_READ, PlaceSettingsMake, PlaceSettingsPart } from "./place-settings-form.tsx";
 import { coordinatorPlugin } from "./plugin.ts";
 import { ReportBody } from "./report-entry.tsx";
 import { appRoute, SETTINGS } from "./route.ts";
@@ -54,11 +58,20 @@ export default defineFacet((_host, self) => {
 		make: { component: CoordinatorMake },
 	});
 	thingPage(self, CoordinatorKind, {
-		title: messages.message("coordinator"),
+		title: messages.message("goalLabel"),
 		icon: CallSplitIcon,
 		views: [],
 		configuration: true,
 		settings: { component: CoordinatorSettings, read: SETTINGS_READ },
+	});
+	thingPage(self, SettingsKind, {
+		title: messages.message("coordinator"),
+		icon: CallSplitIcon,
+		views: [],
+		configuration: true,
+		make: { component: PlaceSettingsMake },
+		settings: { component: PlaceSettingsPart, read: PLACE_SETTINGS_READ },
+		hiddenLine: messages.message("settingsHidden", FIRST_SETTINGS.limit),
 	});
 	switchesPage(self, CoordinatorToolsKind, {
 		makeRow: CheckRow,

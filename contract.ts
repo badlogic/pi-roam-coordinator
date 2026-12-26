@@ -1,7 +1,8 @@
 // The coordinator's names, as data every facet imports: the app, the coordinated workspace (opening with the app and
-// made with a Coordinator), the Coordinator thing (its goal, its session, how many threads may work at once and what it
-// keeps of each thread) and what the page shows of what they made. A thread is an ordinary session right below the workspace, whoever made it: what people may do with it,
-// who sees it and where it works are the session's own.
+// made with a Coordinator), the Coordinator thing (its goal, its session and what it keeps of each thread), the settings
+// a place may override (how many threads work at once, where their worktrees go) and what the page shows of what they
+// made. A thread is an ordinary session right below the workspace, whoever made it: what people may do with it, who
+// sees it and where it works are the session's own.
 
 import {
 	admin,
@@ -10,6 +11,7 @@ import {
 	defineSummary,
 	EpochMs,
 	editor,
+	FolderPath,
 	type IdOf,
 	int,
 	type KindName,
@@ -49,14 +51,21 @@ export const LINE_MAX = 200;
 /** The most threads that may be allowed to work at once. */
 export const LIMIT_MAX = 20;
 
-/** How many threads work at once in a new workspace. */
-export const FIRST_LIMIT = 4;
+/** How many threads may work at once. */
+export const Limit = int({ min: 1, max: LIMIT_MAX });
 
 /** The longest text handed to a thread or back to the coordinator. */
 export const TEXT_MAX = 100_000;
 
 /** What the work is for, as its people wrote it. */
 export const Goal = str({ max: GOAL_MAX });
+
+/**
+ * The folder new worktrees go in, as its people typed it: a full path, one from the machine's home (`~/worktrees`) or
+ * one from the repository's top (`../worktrees`); `""`: Pi's own on that machine. Read on the machine at each use, so
+ * it is no placed path. Someone else's home (`~bob`) is refused: only a shell knows it.
+ */
+export const WorktreeFolder = str({ max: 4_096, pattern: "^(?!~[^\\\\/])[^\\x00-\\x1f]*$" });
 
 /** A thread's line, as its agent gives it. */
 export const Line = str({ max: LINE_MAX });
@@ -107,13 +116,35 @@ export const TextFrom = { entry: int({ min: 1 }), from: opt(int({ min: 0 })) };
 /** A part of a message, and how many characters follow it. */
 export const EntryText = obj({ text: str(), more: int() });
 
-/** What a new thread is started with: its name, what to do, the person's own words and, when asked for, its model. */
+/** A worktree asked for a new thread: its name (the thread's when left out) and what its branch starts from (`HEAD`). */
+export const WorktreeAsk = obj({ name: opt(str({ min: 1, max: 200 })), base: opt(str({ min: 1, max: 200 })) });
+
+/** A worktree asked for a new thread (see `WorktreeAsk`). */
+export type WorktreeAsk = Static<typeof WorktreeAsk>;
+
+/** A worktree made for a thread: its top folder, its own new branch and what that started from, as it was asked. */
+export const Worktree = obj({ folder: FolderPath, branch: str(), base: str() });
+
+/** A worktree made for a thread (see `Worktree`). */
+export type Worktree = Static<typeof Worktree>;
+
+/**
+ * What a new thread is started with: its name, what to do, the person's own words, when asked for its model, and
+ * `worktree` for one that works in a git worktree of its own.
+ */
 export const Brief = {
 	title: str({ min: 1, max: 200 }),
 	brief: Text,
 	words: opt(str({ max: TEXT_MAX })),
 	model: opt(ModelChoice),
+	worktree: opt(WorktreeAsk),
 };
+
+/** A thread just started, and the worktree made for it. */
+export const Started = obj({ thread: SessionId, worktree: opt(Worktree) });
+
+/** A thread just started (see `Started`). */
+export type Started = Static<typeof Started>;
 
 /** What a report is of: a run and how it ended, or (`missed`) something that happened unseen. */
 export const Outcome = union([RunOutcome, lit("missed")]);
@@ -124,9 +155,8 @@ export type Outcome = Static<typeof Outcome>;
 /**
  * A Coordinator: one per coordinated workspace, made with it and fixed there; the sessions right below the workspace
  * are its threads. `goal` what the work is for, `session` the coordinator's own session (`null` until it is made),
- * `limit` how many threads may work at once (kept by the server, not a request to the agent), `threads` its notes on
- * those the caller sees. A person who only has one of its threads reads `null` and nothing of all this: the thread is
- * theirs, the workspace isn't.
+ * `threads` its notes on those the caller sees. A person who only has one of its threads reads `null` and
+ * nothing of all this: the thread is theirs, the workspace isn't.
  *
  * Who may do what follows the roles at the place: a Viewer reads, a Participant marks threads resolved (and, by the
  * sessions' own rules, writes to the coordinator and the threads and answers their questions), an Editor configures.
@@ -134,21 +164,19 @@ export type Outcome = Static<typeof Outcome>;
  * session report only for itself.
  */
 export const CoordinatorKind = coordinatorPlugin.thing("coordinator", {
-	version: 1,
+	version: 2,
 	override: true,
 	state: {
 		goal: union([Goal, nul()]),
 		session: union([SessionId, nul()]),
-		limit: union([int({ min: 1, max: LIMIT_MAX }), nul()]),
 		threads: listOf(ThreadNote),
 	},
 	methods: {
 		setGoal: method(obj({ goal: Goal }), nul()),
-		setLimit: method(obj({ limit: int({ min: 1, max: LIMIT_MAX }) }), nul()),
 		/** Marks a thread resolved, or opens it again. */
 		setResolved: method(obj({ thread: SessionId, resolved: bool() }), nul()),
 		/** Starts a thread: a new session in the workspace with `brief` as its first input, `words` the person's own. */
-		start: method(obj(Brief), obj({ thread: SessionId })),
+		start: method(obj(Brief), Started),
 		/** Gives a thread more to do or to know; `steer`: into the run under way. */
 		tell: method(obj({ thread: SessionId, message: Text, steer: opt(bool()) }), nul()),
 		/** Stops what a thread does now. */
@@ -169,7 +197,7 @@ export const CoordinatorKind = coordinatorPlugin.thing("coordinator", {
 	ticks: {
 		read: {
 			label: messages.message("tickRead"),
-			gives: ["goal", "session", "limit", "threads"],
+			gives: ["goal", "session", "threads"],
 			atLeast: viewer,
 		},
 		mark: { label: messages.message("tickMark"), gives: ["read", "setResolved"], atLeast: participant },
@@ -187,7 +215,7 @@ export const CoordinatorKind = coordinatorPlugin.thing("coordinator", {
 		},
 		configure: {
 			label: messages.message("tickConfigure"),
-			gives: ["mark", "setGoal", "setLimit"],
+			gives: ["mark", "setGoal"],
 			atLeast: { people: editor, agents: admin },
 		},
 	},
@@ -241,6 +269,43 @@ export const CoordinatorToolsKind = coordinatorPlugin.thing(
 	"tools",
 	toolSwitches(COORDINATOR_SWITCHES, "Coordinator tools"),
 );
+
+/** The Coordinator settings' values: how many threads of a coordinator may work at once, and where worktrees go. */
+export const PlaceSettings = obj({ limit: Limit, worktreeFolder: WorktreeFolder });
+
+/** The Coordinator settings' values (see `PlaceSettings`). */
+export type PlaceSettings = Static<typeof PlaceSettings>;
+
+/** What holds until people say otherwise. */
+export const FIRST_SETTINGS: PlaceSettings = { limit: 4, worktreeFolder: "" };
+
+/**
+ * The Coordinator settings: seeded in Pi, and a project or a coordinated workspace may override them (`override`), both
+ * together; the nearest ones shown hold. The server keeps to the limit, for each coordinator by itself: it is no request
+ * to the agent. Read gives the values, Edit changes one at a time; the folder counts for worktrees made from then on.
+ */
+export const SettingsKind = coordinatorPlugin.thing("settings", {
+	version: 1,
+	make: { atLeast: { people: editor, agents: admin } },
+	override: true,
+	// Nothing in a session: it has no threads, and its worktree is made before it is.
+	appliesOnlyBelow: true,
+	state: { limit: Limit, worktreeFolder: WorktreeFolder },
+	methods: {
+		setLimit: method(obj({ limit: Limit }), nul()),
+		setWorktreeFolder: method(obj({ folder: WorktreeFolder }), nul()),
+	},
+	ticks: {
+		read: { label: messages.message("tickSettingsRead"), gives: ["limit", "worktreeFolder"], atLeast: viewer },
+		edit: {
+			label: messages.message("tickSettingsEdit"),
+			gives: ["read", "setLimit", "setWorktreeFolder"],
+			atLeast: { people: editor, agents: admin },
+		},
+	},
+	input: obj({ limit: opt(Limit), worktreeFolder: opt(WorktreeFolder) }),
+	seed: { name: "Coordinator", input: {} },
+});
 
 /** Something for people that lives in a thread: a document, a widget or a board. */
 export type Made = { readonly thing: ThingId; readonly kind: KindName; readonly name: string };

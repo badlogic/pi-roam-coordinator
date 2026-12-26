@@ -1,6 +1,6 @@
-// The store as version 0.1.0 left it, opened by the code of now: Coordinators and threads come along, and a thread
-// counts as not seen yet. It also holds the tables of a version before 0.1.0, which nothing
-// may trip over.
+// The store as versions 0.1.0 and 0.2.0 left it, opened by the code of now: Coordinators and threads come along, and a
+// thread of 0.1.0 counts as not seen yet. It also holds the tables of a version before 0.1.0, which nothing may trip
+// over.
 
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -19,6 +19,7 @@ import {
 	obj,
 	openStore,
 	type PiRoamPrincipal,
+	type Reference,
 	Server,
 	sqliteBackend,
 	str,
@@ -27,10 +28,12 @@ import { callerKey, openNodeSqliteDatabase } from "@earendil-works/pi-roam/v1/se
 import { ids } from "@earendil-works/pi-roam/v1/testing";
 import { CoordinatorKind } from "../contract.ts";
 import { coordinatorPlugin } from "../plugin.ts";
-import { CoordinatorStore, CoordinatorsV1, serveStore, ThreadsV1, UNKNOWN } from "../store.ts";
+import { CoordinatorStore, CoordinatorsV1, CoordinatorsV2, serveStore, ThreadsV1, UNKNOWN } from "../store.ts";
 
 const COORDINATOR = ids.thing("c1", CoordinatorKind);
-const ROW = { coordinator: COORDINATOR, place: ids.workspace("p1"), goal: "Good tea", making: false, limit: 3 };
+const ROW = { coordinator: COORDINATOR, place: ids.workspace("p1"), goal: "Good tea", making: false };
+/** Each had a limit of its own. */
+const OLD_ROW = { ...ROW, session: "s1", limit: 3 };
 const THREAD = {
 	coordinator: COORDINATOR,
 	session: ids.session("t1"),
@@ -42,7 +45,7 @@ const THREAD = {
 	said: "- Ann wrote: In blue",
 };
 
-/** The store of 0.1.0 under its own name, so its tables are the ones the code of now opens. */
+/** The store of before under its own name, so its tables are the ones the code of now opens. */
 const OldStore = coordinatorPlugin.local("store", {
 	version: 1,
 	params: {},
@@ -57,7 +60,7 @@ const Unpublished = coordinatorPlugin.table("coordinators", {
 	indexes: {},
 });
 
-const oldFacet = defineFacet((host) => {
+const facet010 = defineFacet((host) => {
 	host.serve(OldStore, (_params, self) => {
 		const coordinators = self.table(CoordinatorsV1);
 		const threads = self.table(ThreadsV1);
@@ -65,9 +68,22 @@ const oldFacet = defineFacet((host) => {
 		return {
 			fill: (_args, ctx) =>
 				self.tx(async (tx) => {
-					tx.put(coordinators, { ...ROW, session: "s1" });
+					tx.put(coordinators, OLD_ROW);
 					tx.put(threads, THREAD);
 					tx.put(unpublished, { coordinator: "c0", memory: "m0" });
+					return null;
+				}, ctx),
+		};
+	});
+});
+
+const facet020 = defineFacet((host) => {
+	host.serve(OldStore, (_params, self) => {
+		const coordinators = self.table(CoordinatorsV2);
+		return {
+			fill: (_args, ctx) =>
+				self.tx(async (tx) => {
+					tx.put(coordinators, { ...OLD_ROW, refusedAt: epochOf(7) });
 					return null;
 				}, ctx),
 		};
@@ -93,26 +109,40 @@ async function on(path: string, facet: Facet<PiRoamPrincipal>, work: (host: Host
 	}
 }
 
-it("reads the Coordinators and threads of version 0.1.0", async () => {
+/** Has `old` fill a store, then runs `read` on it as the code of now opens it. */
+async function reopened(
+	old: Facet<PiRoamPrincipal>,
+	read: (store: Reference<typeof CoordinatorStore>) => Promise<void>,
+): Promise<void> {
 	const folder = await mkdtemp(join(tmpdir(), "coordinator-store-"));
 	try {
 		const path = join(folder, "store.db");
-		await on(path, oldFacet, async (host) => {
+		await on(path, old, async (host) => {
 			await (await host.get(OldStore, {}, context)).fill({}, context);
 		});
 		await on(
 			path,
 			defineFacet((host) => serveStore(host)),
-			async (host) => {
-				const store = await host.get(CoordinatorStore, {}, context);
-				const coordinators = await store.coordinators.all.page({}, 10, context);
-				assert.deepEqual(coordinators.items, [{ ...ROW, session: "s1", refusedAt: 0 }]);
-				const { session } = (await store.threads.here.page({ coordinator: COORDINATOR }, 10, context)).items[0]!;
-				const threads = await store.whole.one.page({ coordinator: COORDINATOR, session }, 1, context);
-				assert.deepEqual(threads.items, [{ ...THREAD, taken: UNKNOWN, touchedAt: 0, here: true, questions: [] }]);
-			},
+			async (host) => read(await host.get(CoordinatorStore, {}, context)),
 		);
 	} finally {
 		await rm(folder, { recursive: true, force: true });
 	}
+}
+
+it("reads the Coordinators and threads of version 0.1.0", async () => {
+	await reopened(facet010, async (store) => {
+		const coordinators = await store.coordinators.all.page({}, 10, context);
+		assert.deepEqual(coordinators.items, [{ ...ROW, session: "s1", refusedAt: 0 }]);
+		const { session } = (await store.threads.here.page({ coordinator: COORDINATOR }, 10, context)).items[0]!;
+		const threads = await store.whole.one.page({ coordinator: COORDINATOR, session }, 1, context);
+		assert.deepEqual(threads.items, [{ ...THREAD, taken: UNKNOWN, touchedAt: 0, here: true, questions: [] }]);
+	});
+});
+
+it("reads the Coordinators of version 0.2.0", async () => {
+	await reopened(facet020, async (store) => {
+		const coordinators = await store.coordinators.all.page({}, 10, context);
+		assert.deepEqual(coordinators.items, [{ ...ROW, session: "s1", refusedAt: 7 }]);
+	});
 });

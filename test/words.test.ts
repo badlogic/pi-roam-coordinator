@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ThingId } from "@earendil-works/pi-roam/v1";
 import { DocumentKind } from "@earendil-works/pi-roam/v1/markdown-documents";
+import { ids } from "@earendil-works/pi-roam/v1/testing";
 import { LINE_MAX } from "../contract.ts";
 import { briefText, cut, keepEnds, lineOf, reportText, saidText, settledLine, wroteLine } from "../words.ts";
 
@@ -32,6 +33,11 @@ it("quotes the person's words before the task, which has the last word", () => {
 		/^A person wrote:\n\n> Do not restrict it\n> to green\n\n[^\n]*nothing more:\n\nWrite it\.$/,
 	);
 	assert.equal(briefText("Write it.", "  "), "Write it.");
+	const worktree = { folder: ids.folder("/w/tea"), branch: "coordinator/tea", base: "HEAD" };
+	assert.match(
+		briefText("Write it.", undefined, worktree),
+		/^You work in a git worktree [^\n]*: \/w\/tea, on the new branch coordinator\/tea, [^\n]*\n\nWrite it\.$/,
+	);
 });
 
 describe("a report", () => {

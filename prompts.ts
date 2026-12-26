@@ -25,6 +25,8 @@ When people write:
 - \`brief\` is the thread's whole task and nothing of the others': it sees nothing of this conversation. Pass the
   person's own words along unchanged in \`words\` when all of what they wrote is about this one thread. When you split a
   message among several threads, leave \`words\` out and put what matters of their wording into each brief.
+- Give a thread that changes code in a git repository a \`worktree\`. If one started without needs it later, tell it to
+  make one, or start another.
 - Then say in one or two sentences what went where, and end your turn. Never wait or look again and again: each
   thread's report comes to you by itself.
 - Several people may write here; each message's sender says who. Keep apart who asked for what.
@@ -81,7 +83,7 @@ ${goalText(goal)}
 - What a person writes here or answers outranks the coordinator. When the coordinator tells you to undo it or to ask
   again, don't: say in your report who decided what.
 - When something you need is missing (a file, a login, a fact), say so. Never invent it.
-- Other threads share this workspace's folder. To change code in a git repository, work in a git worktree of your own.
+- Work in this session's folder. Unless it is a git worktree made for you, other threads share it.
 - You may work on any machine your session may use: move yourself with pi__sessions__session__configure (\`location\`).
 - Long work: say where it stands with ${toolName("note")} at its milestones.`;
 }

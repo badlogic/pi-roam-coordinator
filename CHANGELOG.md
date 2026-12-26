@@ -1,3 +1,16 @@
+## [Unreleased]
+
+### Added
+
+- The coordinator can give a thread that changes code a git worktree and a branch of its own, from a base it names.
+- **Coordinator**, a setting for all of Pi, a project or a coordinator: how many threads work at once, and the folder
+  worktrees go in.
+
+### Changed
+
+- Threads no longer make worktrees by themselves: they work in the folder they were started in.
+- **Threads at once** moved there from each coordinator's own settings. One you had changed is 4 again: set it anew.
+
 ## [0.2.0]
 
 ### Added

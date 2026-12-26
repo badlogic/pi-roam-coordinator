@@ -7,12 +7,9 @@ import assert from "node:assert/strict";
 import { rm } from "node:fs/promises";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import {
-	type Ctx,
 	BACKGROUND_CONTEXT as context,
 	idOf,
-	type PiRoamPrincipal,
 	Request,
-	type SessionId,
 	ShareList,
 	type ThingId,
 	ThingsList,
@@ -24,9 +21,10 @@ import { Project } from "@earendil-works/pi-roam/v1/coding";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { ROOT_MAIN } from "@earendil-works/pi-roam/v1/sessions";
 import { callAnswer, person, TEST_MODEL_PROVIDER, testServer, within } from "@earendil-works/pi-roam/v1/testing";
-import { type CoordinatorId, CoordinatorKind, CoordinatorToolsKind } from "../contract.ts";
+import { CoordinatorKind, CoordinatorToolsKind } from "../contract.ts";
 import {
 	as,
+	asAgents,
 	coordinating,
 	coordinatorAnswering,
 	listedFor,
@@ -40,6 +38,7 @@ import {
 	say,
 	script,
 	sessionsIn,
+	settingsIn,
 	startOn,
 	steering,
 	TOOLS,
@@ -61,14 +60,6 @@ afterEach(async () => {
 	await rm(plugin, { recursive: true, force: true });
 	assert.deepEqual(errors, []);
 });
-
-/** The Coordinator as an agent with Coordinate holds it. */
-type AgentCoordinator = Awaited<ReturnType<typeof asAgent>>;
-
-/** The Coordinator `thing` with Coordinate, held in session `session` as its agents. */
-async function asAgent(session: SessionId, thing: CoordinatorId, ctx: Ctx<PiRoamPrincipal>) {
-	return withTicks(await ctx.get(CoordinatorKind.contract, { workspace: session, thing }), "coordinate")!;
-}
 
 /** A script starting a thread `title` on `model`. */
 function starting(title: string, model: ModelChoice, more = ""): string {
@@ -217,9 +208,7 @@ describe("a coordinated workspace", () => {
 			"const done = await Promise.allSettled(starts);\n" +
 			"return done.map((one) => one.status === 'fulfilled' ? 'started' : one.reason.message).join(' | ');";
 		const tea = await coordinatorAnswering(world, [script(both), "One runs.", starting("Two", slow), "Two runs."]);
-		await coordinating(world, world.owner, tea, (ref, ctx) =>
-			withTicks(ref, "configure")!.setLimit({ limit: 1 }, ctx),
-		);
+		await settingsIn(world, tea.place, { limit: 1 });
 		await say(world, tea.session, "Do both");
 		const first = await saidIn(world, tea.session, (text) => text.includes("One runs."), "the first start");
 		assert.match(first, /started \| [^|]*as many threads work here as the workspace allows at once, 1 /);
@@ -231,24 +220,16 @@ describe("a coordinated workspace", () => {
 	it("lets only the coordinator's session coordinate, and no thread resolve another", async () => {
 		const tea = await coordinatorAnswering(world, ["Hi."]);
 		const other = await newSession(world, tea.place, "Other");
-		const held = async <T>(
-			session: SessionId,
-			fn: (ref: AgentCoordinator, ctx: Ctx<PiRoamPrincipal>) => Promise<T>,
-		) =>
-			(await world.t.client({ kind: "worker", session }, context)).root(
-				async (ctx) => fn(await asAgent(session, tea.coordinator, ctx), ctx),
-				context,
-			);
 		await assert.rejects(
-			held(other, (ref, ctx) => ref.start({ title: "Mine", brief: "Do it" }, ctx)),
+			asAgents(world, tea, other, (ref, ctx) => ref.start({ title: "Mine", brief: "Do it" }, ctx)),
 			/only the workspace's coordinator/,
 		);
 		await assert.rejects(
-			held(other, (ref, ctx) => ref.setResolved({ thread: other, resolved: true }, ctx)),
+			asAgents(world, tea, other, (ref, ctx) => ref.setResolved({ thread: other, resolved: true }, ctx)),
 			/only the workspace's coordinator/,
 		);
-		await held(tea.session, (ref, ctx) => ref.setResolved({ thread: other, resolved: true }, ctx));
-		const look = await held(tea.session, (ref, ctx) => ref.look({}, ctx));
+		await asAgents(world, tea, tea.session, (ref, ctx) => ref.setResolved({ thread: other, resolved: true }, ctx));
+		const look = await asAgents(world, tea, tea.session, (ref, ctx) => ref.look({}, ctx));
 		assert.deepEqual(
 			look.threads.map(({ name, resolved, startedBy, state }) => [name, resolved, startedBy, state]),
 			[["Other", true, "person", "idle"]],
@@ -275,11 +256,7 @@ describe("a coordinated workspace", () => {
 		assert.doesNotMatch(said, /Mine|words\./);
 		// Reached for by its id, it is said to be Private, so nobody takes it for gone.
 		await assert.rejects(
-			(await world.t.client({ kind: "worker", session: tea.session }, context)).root(
-				async (ctx) =>
-					(await asAgent(tea.session, tea.coordinator, ctx)).tell({ thread: mine, message: "Go on" }, ctx),
-				context,
-			),
+			asAgents(world, tea, tea.session, (ref, ctx) => ref.tell({ thread: mine, message: "Go on" }, ctx)),
 			/made thread [^ ]+ Private/,
 		);
 	});

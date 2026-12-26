@@ -1,6 +1,6 @@
 // The coordinator plugin on the server: its store, the coordinated workspace (opening with the app, made with its
-// Coordinator and session defaults), the Coordinator (its session made right after it) and the list of what a workspace
-// and its threads made.
+// Coordinator and session defaults), the Coordinator (its session made right after it), the settings a place may
+// override and the list of what a workspace and its threads made.
 
 import { defineFacet, forbidden, type SessionId, Workspace } from "@earendil-works/pi-roam/v1";
 import { type MachineId, ThisDevice } from "@earendil-works/pi-roam/v1/environments";
@@ -19,6 +19,7 @@ import {
 } from "@earendil-works/pi-roam/v1/server";
 import {
 	checkMachine,
+	MachineConnections,
 	machineAnswer,
 	machineTick,
 	placedLocation,
@@ -36,14 +37,14 @@ import {
 	CoordinatorApp,
 	CoordinatorKind,
 	CoordinatorToolsKind,
-	FIRST_LIMIT,
 	Results,
 	type ThreadNote,
 } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { keepOwnSession, ownSessionRemoved } from "./own-session.ts";
+import { serveSettings } from "./place-settings.ts";
 import { coordinatorPlugin } from "./plugin.ts";
-import { deliver, ended, serveReports } from "./reports.ts";
+import { ended, serveReports } from "./reports.ts";
 import type { Known } from "./standing.ts";
 import { CoordinatorStore, serveStore } from "./store.ts";
 import { answers, look, note, read, resolve, start, stop, tell } from "./threads.ts";
@@ -65,6 +66,7 @@ export default defineFacet((host, self) => {
 	serveSelections(host, [Results]);
 	self.contribute(SessionRemoved, ownSessionRemoved(turns));
 	serveReports(host, turns);
+	serveSettings(host);
 	serveToolSwitches(host, CoordinatorToolsKind, COORDINATOR_SWITCHES, CoordinatorSwitches);
 
 	workspaceServer(host, CoordinatedWorkspace, {
@@ -100,7 +102,7 @@ export default defineFacet((host, self) => {
 				requires,
 				things: [
 					{ kind: SessionDefaultsKind, name: "Session defaults", input: { defaults }, fixed: true },
-					{ kind: CoordinatorKind, name: "Coordinator", input: { goal: input.goal ?? "" }, fixed: true },
+					{ kind: CoordinatorKind, name: "Goal", input: { goal: input.goal ?? "" }, fixed: true },
 				],
 			};
 		},
@@ -110,9 +112,10 @@ export default defineFacet((host, self) => {
 		implement: ({ thing: coordinator, workspace, caller, self }) => {
 			const store = self.get(CoordinatorStore, {});
 			const runtime = self.registry(ServerRuntime);
+			const machines = self.registry(MachineConnections);
 			const known: Known = { store, coordinator, turns };
 			const host = () => runtime.value.host;
-			const acting = { ...known, host, caller };
+			const acting = { ...known, host, caller, keep: () => machines.value };
 			const readRow = () => {
 				const row = self.liveQuery(store.coordinators.one, { coordinator }, { first: 1 });
 				if (caller.kind !== "person") return self.derive([row], ([{ rows }]) => rows[0] ?? null);
@@ -135,7 +138,6 @@ export default defineFacet((host, self) => {
 				goal: () => self.derive([theRow()], ([own]) => own?.goal ?? null),
 				// Cast: `""` until made, else the id the store was given.
 				session: () => self.derive([theRow()], ([own]) => (own?.session || null) as SessionId | null),
-				limit: () => self.derive([theRow()], ([own]) => own?.limit ?? null),
 				threads: () => {
 					// The caller's own children list: nobody reads a note on a session they don't see (one made Private).
 					const seen = self.derive([self.get(Workspace, { workspace }).children], ([{ rows }]) =>
@@ -158,12 +160,6 @@ export default defineFacet((host, self) => {
 					});
 				},
 				setGoal: ({ goal }, ctx) => store.set({ coordinator, goal }, ctx),
-				setLimit: async ({ limit }, ctx) => {
-					await store.set({ coordinator, limit }, ctx);
-					// There may be room now for what was refused.
-					await host().root((root) => deliver(known, root), ctx);
-					return null;
-				},
 				setResolved: (args, ctx) => resolve(acting, args, ctx),
 				start: (args, ctx) => start(acting, args, ctx),
 				tell: (args, ctx) => tell(acting, args, ctx),
@@ -180,7 +176,7 @@ export default defineFacet((host, self) => {
 		},
 		making: async ({ thing: coordinator, workspace, input }, ctx) => {
 			await (await ctx.get(CoordinatorStore, {})).put(
-				{ coordinator, place: workspace, goal: input.goal ?? "", limit: FIRST_LIMIT },
+				{ coordinator, place: workspace, goal: input.goal ?? "" },
 				ctx,
 			);
 		},

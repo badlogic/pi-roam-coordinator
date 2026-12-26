@@ -29,6 +29,7 @@ import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { ReportEntry } from "./contract.ts";
 import { madeIn } from "./made.ts";
 import { keepOwnSession, touched } from "./own-session.ts";
+import { settingsAt } from "./place-settings.ts";
 import { coordinatorPlugin } from "./plugin.ts";
 import type { Question, Run, Said } from "./run.ts";
 import {
@@ -403,7 +404,8 @@ async function quietSince(known: Known, own: Own, root: Ctx<PiRoamPrincipal>): P
  */
 async function tellRoom(known: Known, root: Ctx<PiRoamPrincipal>): Promise<void> {
 	const own = await ownOf(known, root);
-	if (own.refusedAt === NO_TIME || !(await isHome(own, root)) || !(await hasRoom(known, own, root))) return;
+	if (own.refusedAt === NO_TIME || !(await isHome(own, root))) return;
+	if (!(await hasRoom(known, own, (await settingsAt(own.place, root)).limit, root))) return;
 	const requestId = `coordinator:room:${own.refusedAt}`;
 	const message = {
 		text: roomText(await quietSince(known, own, root)),

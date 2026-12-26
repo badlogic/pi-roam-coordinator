@@ -1,5 +1,5 @@
-// The coordinator's store on the server (`CoordinatorStore`): one row per Coordinator (its place, goal, session and
-// limit), one per thread it knows something of beyond the session itself (what the list shows, how far its history was
+// The coordinator's store on the server (`CoordinatorStore`): one row per Coordinator (its place, goal and
+// session), one per thread it knows something of beyond the session itself (what the list shows, how far its history was
 // taken), and one per report not delivered yet. Taking runs from a history and keeping their reports is one
 // transaction, so each run becomes one report. Server code of this plugin only: it checks no caller.
 
@@ -41,7 +41,6 @@ export const StoredCoordinator = obj({
 	session: str(),
 	/** Set before its session is made: a make that stopped before recording it finds that session again. */
 	making: bool(),
-	limit: int(),
 	/** When a start or a message was refused for want of room, until the coordinator heard of room (`NO_TIME`: none). */
 	refusedAt: EpochMs,
 });
@@ -127,13 +126,12 @@ export const CoordinatorStore = coordinatorPlugin.local("store", {
 		whole: queries(StoredThread, { one: obj(OfThread) }),
 		/** A Coordinator's undelivered reports, in the order things happened. */
 		reports: queries(StoredReport, { ofCoordinator: One }),
-		put: method(obj({ coordinator: CoordinatorId, place: WorkspaceId, goal: str(), limit: int() }), nul()),
+		put: method(obj({ coordinator: CoordinatorId, place: WorkspaceId, goal: str() }), nul()),
 		/** Changes the fields given of a Coordinator. */
 		set: method(
 			obj({
 				coordinator: CoordinatorId,
 				goal: opt(str()),
-				limit: opt(int()),
 				session: opt(str()),
 				making: opt(bool()),
 				refusedAt: opt(EpochMs),
@@ -181,7 +179,12 @@ export const CoordinatorsV1 = coordinatorPlugin.table("workspaces", {
 });
 
 /** Version 2: when something was refused for want of room. */
-const Coordinators = evolveTable(CoordinatorsV1, (table) => table.add("refusedAt", int<EpochMs>({ default: NO_TIME })));
+export const CoordinatorsV2 = evolveTable(CoordinatorsV1, (table) =>
+	table.add("refusedAt", int<EpochMs>({ default: NO_TIME })),
+);
+
+/** Version 3: how many threads work at once is one of the Coordinator settings (`SettingsKind`). */
+const Coordinators = evolveTable(CoordinatorsV2, (table) => table.drop("limit"));
 
 /** One row per thread; the key finds a Coordinator's, `by_session` a session's wherever it was a thread. */
 export const ThreadsV1 = coordinatorPlugin.table("notes", {
@@ -246,7 +249,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				coordinators,
 				{
 					map: (row): CoordinatorRow => row,
-					reads: ["coordinator", "place", "goal", "session", "making", "limit", "refusedAt"],
+					reads: ["coordinator", "place", "goal", "session", "making", "refusedAt"],
 				},
 				{
 					// The key.
@@ -301,7 +304,7 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 							.orderBy((row) => row.run),
 				},
 			),
-			put: ({ coordinator, place, goal, limit }, ctx) =>
+			put: ({ coordinator, place, goal }, ctx) =>
 				self.tx(async (tx) => {
 					tx.put(coordinators, {
 						coordinator,
@@ -309,7 +312,6 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						goal,
 						session: "",
 						making: false,
-						limit,
 						refusedAt: NO_TIME,
 					});
 					return null;

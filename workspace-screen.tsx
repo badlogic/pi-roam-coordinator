@@ -177,7 +177,7 @@ function Title({
 	readonly workspace: WorkspaceId;
 	readonly name: string;
 	readonly goal: string;
-	/** The Coordinator's Settings (its goal, its limit), for someone who may change them. */
+	/** The Coordinator's Settings (its goal), for someone who may change them. */
 	readonly settings: string | undefined;
 }) {
 	const { t } = useMessages(messages);

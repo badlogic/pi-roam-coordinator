@@ -13,6 +13,7 @@ import {
 	EntryText,
 	Line,
 	MessagesFrom,
+	Started,
 	TextFrom,
 	Threads,
 	ThreadWords,
@@ -38,10 +39,12 @@ function start(coordinator: CoordinatorId) {
 			"Starts a thread: a session of its own in this workspace that works on `brief`, beside the others. `title` a " +
 			"short name people recognize the work by; `brief` what to do, what it needs to know and what the result should " +
 			"be (it sees none of this conversation); `words` the person's own words, unchanged, only when all of what they wrote is this one thread's; leave it out when you split a message; `model` only " +
-			"when a person asked for one (ids from pi__providers__model_provider__models). Its report comes to you by " +
-			"itself when its run ends. Refused while as many threads work as the workspace allows, and remembered: you hear when there is room. Answers `{ thread }`.",
+			"when a person asked for one (ids from pi__providers__model_provider__models); `worktree` a git worktree for it " +
+			"on a new branch: `name` (from `title` when left out), `base` the branch, tag or commit to start from (`HEAD` " +
+			"when left out; nothing is fetched). Its report comes to you by " +
+			"itself when its run ends. Refused while as many threads work as the workspace allows, and remembered: you hear when there is room. Answers `{ thread, worktree }`.",
 		parameters: obj(Brief),
-		structuredOutputSchema: obj({ thread: SessionId }),
+		structuredOutputSchema: Started,
 		scope: "main",
 		execute: async (args, _api, context) =>
 			answered(await chord(async (ctx) => (await coordinating(coordinator, ctx)).start(args, ctx), context)),

@@ -22,7 +22,7 @@ import {
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { callAnswer, person, within } from "@earendil-works/pi-roam/v1/testing";
-import { CoordinatedWorkspace, CoordinatorKind, FIRST_LIMIT } from "../contract.ts";
+import { CoordinatedWorkspace, CoordinatorKind, SettingsKind } from "../contract.ts";
 import { deliver, type Looks, sweep } from "../reports.ts";
 import { ownOf, sessionsAt } from "../standing.ts";
 import { CoordinatorStore } from "../store.ts";
@@ -31,6 +31,7 @@ import {
 	as,
 	coordinating,
 	coordinatorAnswering,
+	holding,
 	installedServer,
 	makePlace,
 	modelAnswering,
@@ -42,6 +43,7 @@ import {
 	say,
 	script,
 	sessionsIn,
+	settingsIn,
 	steering,
 	switchPlugin,
 	type Tea,
@@ -620,9 +622,7 @@ describe("the limit", () => {
 			"No room.",
 			"Good to know.",
 		]);
-		await coordinating(world, world.owner, tea, (ref, ctx) =>
-			withTicks(ref, "configure")!.setLimit({ limit: 1 }, ctx),
-		);
+		await settingsIn(world, tea.place, { limit: 1 });
 		await say(world, tea.session, "Write about green tea");
 		await saidIn(world, tea.session, (text) => text.includes("Started."), "the start");
 		const thread = await threadNamed(tea, "Green tea");
@@ -644,9 +644,7 @@ describe("the limit", () => {
 			"No room.",
 			"Good to know.",
 		]);
-		await coordinating(world, world.owner, tea, (ref, ctx) =>
-			withTicks(ref, "configure")!.setLimit({ limit: 1 }, ctx),
-		);
+		await settingsIn(world, tea.place, { limit: 1 });
 		await say(world, tea.session, "Write about green tea");
 		await saidIn(world, tea.session, (text) => text.includes("Started."), "the start");
 		const thread = await threadNamed(tea, "Green tea");
@@ -668,9 +666,7 @@ describe("the limit", () => {
 			"Heard the aside.",
 			"Good to know.",
 		]);
-		await coordinating(world, world.owner, tea, (ref, ctx) =>
-			withTicks(ref, "configure")!.setLimit({ limit: 1 }, ctx),
-		);
+		await settingsIn(world, tea.place, { limit: 1 });
 		await say(world, tea.session, "Write about green tea");
 		await saidIn(world, tea.session, (text) => text.includes("Started."), "the start");
 		const thread = await threadNamed(tea, "Green tea");
@@ -686,9 +682,7 @@ describe("the limit", () => {
 	it("still says that there is room after a word to a thread at work", async () => {
 		const slow = await modelAnswering(world, [callAnswer("bash", { command: "sleep 60" })]);
 		const tea = await coordinatorAnswering(world, ["Good to know."]);
-		await coordinating(world, world.owner, tea, (ref, ctx) =>
-			withTicks(ref, "configure")!.setLimit({ limit: 1 }, ctx),
-		);
+		await settingsIn(world, tea.place, { limit: 1 });
 		const thread = await newSession(world, tea.place, "Green tea", { model: slow });
 		await tellAs(tea, thread, "Write the note");
 		await saidIn(world, thread, (text) => text.includes("sleep 60"), "the thread at work");
@@ -703,9 +697,7 @@ describe("the limit", () => {
 
 	it("reminds at the next sweep when a report made room and the coordinator started nothing", async () => {
 		const tea = await coordinatorAnswering(world, ["Heard.", "Good to know."]);
-		await coordinating(world, world.owner, tea, (ref, ctx) =>
-			withTicks(ref, "configure")!.setLimit({ limit: 1 }, ctx),
-		);
+		await settingsIn(world, tea.place, { limit: 1 });
 		// Work that outlasts the moment a start waits for room.
 		const slow = await modelAnswering(world, [callAnswer("bash", { command: "sleep 8" }), "The note is written."]);
 		const thread = await newSession(world, tea.place, "Green tea", { model: slow });
@@ -717,6 +709,24 @@ describe("the limit", () => {
 		);
 		await answeredBy(thread);
 		await saidIn(world, tea.session, (text) => text.includes("finished a run"), "the report");
+		await sweeping();
+		await saidIn(world, tea.session, (text) => text.includes("There is room for another thread now"), "the note");
+	});
+
+	it("says that there is room at the next sweep once the limit was raised", async () => {
+		const slow = await modelAnswering(world, [callAnswer("bash", { command: "sleep 60" })]);
+		const tea = await coordinatorAnswering(world, ["Good to know."]);
+		const limit = await settingsIn(world, tea.place, { limit: 1 });
+		const thread = await newSession(world, tea.place, "Green tea", { model: slow });
+		await tellAs(tea, thread, "Write the note");
+		await saidIn(world, thread, (text) => text.includes("sleep 60"), "the thread at work");
+		await assert.rejects(
+			coordinatingAs(tea, (ref, ctx) => ref.start({ title: "Black tea", brief: "Write it" }, ctx)),
+			/as many threads work here/,
+		);
+		await holding(world, world.owner, SettingsKind, tea.place, limit, (ref, ctx) =>
+			withTicks(ref, "edit")!.setLimit({ limit: 2 }, ctx),
+		);
 		await sweeping();
 		await saidIn(world, tea.session, (text) => text.includes("There is room for another thread now"), "the note");
 	});
@@ -734,9 +744,7 @@ describe("the limit", () => {
 			"No room.",
 			"Heard the end.",
 		]);
-		await coordinating(world, world.owner, tea, (ref, ctx) =>
-			withTicks(ref, "configure")!.setLimit({ limit: 1 }, ctx),
-		);
+		await settingsIn(world, tea.place, { limit: 1 });
 		await say(world, tea.session, "Write about green tea");
 		await saidIn(world, tea.session, (text) => text.includes("assistant: Heard."), "the first run's report");
 		await say(world, tea.session, "Now black tea");
@@ -807,7 +815,7 @@ describe("the coordinator's session", () => {
 	});
 });
 
-it("tells a guest of one thread neither what the work is for nor how much of it there may be", async () => {
+it("tells a guest of one thread not what the work is for", async () => {
 	const tea = await coordinatorAnswering(world, ["Hi."], { goal: "Secret tea" });
 	const thread = await newSession(world, tea.place, "Green tea");
 	const guest = await person(world.t, { name: "Gil", in: [thread], role: "participant" }, context);
@@ -818,10 +826,8 @@ it("tells a guest of one thread neither what the work is for nor how much of it 
 				await ctx.get(CoordinatorKind.contract, { workspace: thread, thing: tea.coordinator }),
 				"read",
 			)!;
-			const goal = await until(ref.goal, () => true, within("the goal", ctx));
-			const limit = await until(ref.limit, () => true, within("the limit", ctx));
-			return { goal, limit };
+			return until(ref.goal, () => true, within("the goal", ctx));
 		});
-	assert.deepEqual(await goalOf(guest), { goal: null, limit: null });
-	assert.deepEqual(await goalOf(member), { goal: "Secret tea", limit: FIRST_LIMIT });
+	assert.equal(await goalOf(guest), null);
+	assert.equal(await goalOf(member), "Secret tea");
 });

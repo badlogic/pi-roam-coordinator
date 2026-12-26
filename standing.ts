@@ -18,6 +18,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { type SessionSummary, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { CoordinatorId } from "./contract.ts";
+import { valueOnce } from "./read-once.ts";
 import type { CoordinatorStore, NotedThread, StoredCoordinator } from "./store.ts";
 import type { Turns } from "./turns.ts";
 
@@ -66,9 +67,7 @@ export type Live = {
 
 /** The sessions right below the workspace, but the coordinator's own. */
 export async function sessionsAt({ place, session: own }: Own, root: Ctx<PiRoamPrincipal>): Promise<readonly Live[]> {
-	const children = await (await root.get(Workspace, { workspace: place })).children.watch(root);
-	const { rows } = children.value;
-	await children.stop();
+	const { rows } = await valueOnce((await root.get(Workspace, { workspace: place })).children, root);
 	return rows.flatMap((row): Live[] => {
 		if (row.kind !== SessionWorkspace.name || row.presence.kind !== "present") return [];
 		const session = sessionOf(row.workspace);

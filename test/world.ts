@@ -6,18 +6,23 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+	type AnyKind,
+	type Context,
 	type Ctx,
 	BACKGROUND_CONTEXT as context,
+	type IdOf,
 	idOf,
 	type KindName,
 	PI_WORKSPACE,
 	type PiRoamPrincipal,
+	type Reference,
 	RequestInbox,
 	type RequestView,
 	RolePlaces,
 	type SessionId,
 	sessionOf,
 	sleep,
+	type ThingId,
 	ThingsList,
 	until,
 	uuidv7,
@@ -30,6 +35,7 @@ import { makeWorkspace, OneThing, ServerRuntime, Things } from "@earendil-works/
 import {
 	AgentConversation,
 	AgentKind,
+	type LocationChoiceInput,
 	SessionDefaultsKind,
 	SessionWorkspace,
 } from "@earendil-works/pi-roam/v1/sessions";
@@ -45,7 +51,14 @@ import {
 	within,
 } from "@earendil-works/pi-roam/v1/testing";
 import type { ConversationView, EntryRecord } from "@earendil-works/pi-roam/v1/web";
-import { CoordinatedWorkspace, type CoordinatorId, CoordinatorKind, type ThreadNote } from "../contract.ts";
+import {
+	CoordinatedWorkspace,
+	type CoordinatorId,
+	CoordinatorKind,
+	type PlaceSettings,
+	SettingsKind,
+	type ThreadNote,
+} from "../contract.ts";
 import { coordinatorPlugin } from "../plugin.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
@@ -100,16 +113,57 @@ export async function modelAnswering({ t, owner, pi }: World, answers: readonly 
 
 /** New sessions in Pi, and in projects made from now on, start on `model`. */
 export async function startOn(world: World, model: ModelChoice): Promise<void> {
-	const { t, owner, pi } = world;
-	const defaults = await until(
-		(await t.host.get(OneThing, { kind: SessionDefaultsKind.name }, context)).thing,
-		(id) => id !== "",
-		within("Pi's session defaults", context),
+	const defaults = await seeded(world, SessionDefaultsKind);
+	await holding(world, world.owner, SessionDefaultsKind, world.pi, defaults, (ref, ctx) =>
+		withTicks(ref, "edit")!.setFields({ model }, ctx),
 	);
-	await as(world, owner, async (ctx) => {
-		const thing = ids.thing(defaults, SessionDefaultsKind);
-		const ref = await ctx.get(SessionDefaultsKind.contract, { workspace: pi, thing });
-		await withTicks(ref, "edit")!.setFields({ model }, ctx);
+}
+
+/** The thing of `Kind` that Pi was made with. */
+export async function seeded({ t }: World, Kind: AnyKind): Promise<ThingId> {
+	const { thing } = await t.host.get(OneThing, { kind: Kind.name }, context);
+	return (await until(thing, (id) => id !== "", within(`Pi's ${Kind.name}`, context))) as ThingId;
+}
+
+/** Has `workspace` override what applies there of `Kind` with a thing made by the owner from `input`. */
+export function overridden(
+	world: World,
+	workspace: WorkspaceId,
+	Kind: AnyKind,
+	name: string,
+	input: object,
+): Promise<ThingId> {
+	return as(world, world.owner, async (ctx) => {
+		const place = withTicks(await ctx.get(Workspace, { workspace }), "make")!;
+		return (await place.makeThing({ kind: Kind.name, name, input }, ctx)).thing;
+	});
+}
+
+/** Has `workspace` override the Coordinator settings with `values`, the others as they are at first. */
+export function settingsIn(world: World, workspace: WorkspaceId, values: Partial<PlaceSettings>): Promise<ThingId> {
+	return overridden(world, workspace, SettingsKind, "Coordinator", values);
+}
+
+/** Shows or disables `thing` at `workspace`. */
+export function showing(world: World, workspace: WorkspaceId, thing: ThingId, shown: boolean): Promise<unknown> {
+	return as(world, world.owner, async (ctx) =>
+		withTicks(await ctx.get(Workspace, { workspace }), "hide")!.hideThing({ thing, shown }, ctx),
+	);
+}
+
+/** Runs `fn` on `thing` of `Kind` held at `workspace` as `who`. */
+export function holding<K extends AnyKind, T>(
+	world: World,
+	who: PagePerson,
+	Kind: K,
+	workspace: WorkspaceId,
+	thing: ThingId,
+	fn: (ref: Reference<K["contract"]>, ctx: Ctx<PiRoamPrincipal>) => Promise<T>,
+): Promise<T> {
+	return as(world, who, async (ctx) => {
+		// Casts: the caller names the thing's kind, and a generic kind's contract isn't resolved.
+		const at = { workspace, thing: thing as IdOf<K> };
+		return fn((await ctx.get(Kind.contract, at)) as Reference<K["contract"]>, ctx);
 	});
 }
 
@@ -117,7 +171,15 @@ export async function startOn(world: World, model: ModelChoice): Promise<void> {
 export async function coordinatorAnswering(
 	world: World,
 	answers: readonly string[],
-	{ in: parent, ...input }: { readonly in?: WorkspaceId; readonly goal?: string; readonly private?: boolean } = {},
+	{
+		in: parent,
+		...input
+	}: {
+		readonly in?: WorkspaceId;
+		readonly goal?: string;
+		readonly private?: boolean;
+		readonly location?: LocationChoiceInput;
+	} = {},
 ): Promise<Tea> {
 	await startOn(world, await modelAnswering(world, answers));
 	return teaAt(world, await makePlace(world, parent ?? world.pi, CoordinatedWorkspace.name, "Tea", input));
@@ -157,6 +219,24 @@ export function coordinating<T>(
 	fn: (ref: Awaited<ReturnType<typeof heldAt>>, ctx: Ctx<PiRoamPrincipal>) => Promise<T>,
 ): Promise<T> {
 	return as(world, who, async (ctx) => fn(await heldAt(place, coordinator, ctx), ctx));
+}
+
+/** Runs `fn` on the Coordinator of `tea`, held with Coordinate as the agents of session `session`, until `under` ends. */
+export async function asAgents<T>(
+	{ t }: World,
+	{ coordinator }: Tea,
+	session: SessionId,
+	fn: (ref: Awaited<ReturnType<typeof heldByAgents>>, ctx: Ctx<PiRoamPrincipal>) => Promise<T>,
+	under: Context = context,
+): Promise<T> {
+	return (await t.client({ kind: "worker", session }, context)).root(
+		async (ctx) => fn(await heldByAgents(session, coordinator, ctx), ctx),
+		under,
+	);
+}
+
+async function heldByAgents(session: SessionId, thing: CoordinatorId, ctx: Ctx<PiRoamPrincipal>) {
+	return withTicks(await heldAt(session, thing, ctx), "coordinate")!;
 }
 
 /** Coordinator `thing` held at `workspace`. */

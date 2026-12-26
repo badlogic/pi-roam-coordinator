@@ -20,9 +20,10 @@ terminal on the Pi's machine:
 pi-roam plugin install https://github.com/badlogic/pi-roam-coordinator
 ```
 
-It makes no coordinator by itself, only the **Coordinator tools** in the Global settings: the switch for the tool with
-which agents make one. Press its tile on Home, then **New coordinator**; or **+ New** in any place, then Coordinator. An
-agent makes one when asked to, where it may make places.
+It makes no coordinator by itself, only two Global settings: **Coordinator**, how many threads work at once and where
+their worktrees go, and **Coordinator tools**, the switch for the tool with which agents make one. Press its tile on
+Home, then **New coordinator**; or **+ New** in any place, then Coordinator. An agent makes one when asked to, where it
+may make places.
 
 ## How it works
 
@@ -38,10 +39,20 @@ agent makes one when asked to, where it may make places.
   but the next report says what people wrote and answered there.
   A report comes once per run and waits while it can't be told: the coordinator's session is archived or elsewhere, or
   the thread is Private.
-- **The limit:** how many threads work at once (4 at first) is kept by the server. Every working thread counts, one with
-  a busy subagent too, but only what the coordinator starts or wakes is held back; what people start or write to always
-  runs. Refused for want of room, the coordinator is told once there is some. The line under the name opens the limit
-  and the goal, which every thread reads.
+- **Worktrees:** a thread that changes code gets a git worktree of its own, on a new branch `coordinator/<name>`, made
+  before the thread starts; the coordinator decides which threads need one. The branch starts from what is checked out in
+  the threads' folder, or from a branch, tag or commit you name, which stays as it is. Nothing is fetched, and changes
+  you haven't committed don't come along.
+- **Threads at once** is how many threads of a coordinator may work at the same time, 4 at first, kept by the server.
+  Every working thread counts, one with a busy subagent too, but only what the coordinator starts or wakes is held back;
+  what people start or write to always runs. Refused for want of room, the coordinator is told once there is some, up to
+  a minute after the limit was raised.
+- **Worktree folder** is a full path, one from the home folder (`~/worktrees`) or one from the repository
+  (`../worktrees`; inside the repository, have git ignore it). Each repository gets a folder in it. Left empty,
+  worktrees go in a folder of Pi's on the threads' machine.
+- **Both are in the setting Coordinator**: set them in the Global settings, and **Override here**, both together, in a
+  project's or a coordinator's. Disabled there, they are as they were at first.
+- **The goal:** what the work is for; every thread reads it. The line under the coordinator's name opens it.
 - **Set up** opens the place's Settings: models, machines, instructions and the rest are Roam's own. With a plugin
   installed that draws places and their settings, it may open there instead.
 
@@ -54,7 +65,7 @@ someone the chat's session alone was shared with. Their role in the place decide
 | --- | --- |
 | Viewer | read the chat, the threads and the list |
 | Participant | also write in the chat and the threads, answer questions, resolve threads |
-| Editor | also change the goal and the limit, start threads, change models and machines |
+| Editor | also change the goal, set the limit and the worktree folder here, start threads, change models and machines |
 
 - **Waiting for you** is each person's own: the questions they may answer. Someone who joins after a question was asked
   isn't asked that one.
@@ -69,8 +80,11 @@ someone the chat's session alone was shared with. Their role in the place decide
 
 ## Limits
 
-- Threads share the place's folder. A thread that changes code is told to work in a git worktree of its own; the plugin
-  makes none and cleans none up.
+- Threads without a worktree share the place's folder, those people start themselves among them: ask such a thread for a
+  worktree when it should have one.
+- Worktrees and their branches stay until you remove them (`git worktree remove <folder>`, then
+  `git branch -d <branch>`), also when a thread is resolved, archived or deleted. They hold only what git tracks: a
+  thread installs dependencies itself, and files such as `.env` aren't copied.
 - It knows nothing of pull requests, and it sends no notifications.
 - Work beyond the limit waits in the coordinator's head, not in the list.
 - What the coordinator and the threads do well depends on the model: they are told how to work, not made to.

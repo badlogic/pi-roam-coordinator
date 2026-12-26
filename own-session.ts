@@ -14,6 +14,7 @@ import type { SessionRemovedStep } from "@earendil-works/pi-roam/v1/server/sessi
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { CoordinatedWorkspace } from "./contract.ts";
 import { MAKER } from "./maker.ts";
+import { valueOnce } from "./read-once.ts";
 import { type Known, type Own, ownOf, placed } from "./standing.ts";
 import { CoordinatorStore } from "./store.ts";
 import type { Turns } from "./turns.ts";
@@ -70,10 +71,9 @@ async function made(workspace: WorkspaceId, ctx: Ctx<PiRoamPrincipal>) {
 
 /** The session an earlier make left at its place without recording it, if there is one. */
 async function unrecorded({ place, session: lost }: Own, ctx: Ctx<PiRoamPrincipal>) {
-	const children = await (await ctx.get(Workspace, { workspace: place })).children.watch(ctx);
-	const row = children.value.rows.find(
+	const { rows } = await valueOnce((await ctx.get(Workspace, { workspace: place })).children, ctx);
+	const row = rows.find(
 		({ kind, name, workspace }) => kind === SessionWorkspace.name && name === SESSION_NAME && workspace !== lost,
 	);
-	await children.stop();
 	return row === undefined ? undefined : sessionOf(row.workspace);
 }
