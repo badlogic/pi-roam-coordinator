@@ -143,7 +143,8 @@ describe("a coordinated workspace", () => {
 		const heard = await saidIn(world, tea.session, (text) => text.includes("Noted."), "the report");
 		assert.match(heard, /Thread "My own" .*finished a run\.\n\nLight it is\./);
 		// What people said there comes along as the app recorded it; the two quiet runs made no report of their own.
-		assert.match(heard, /- \[\d+\] Badlogic wrote: Hello\n- \[\d+\] Badlogic wrote: Write the note\n/);
+		const writers = /- \[\d+\] (.+) wrote: Hello\n- \[\d+\] (.+) wrote: Write the note\n/.exec(heard);
+		assert.deepEqual(writers?.slice(1), [world.owner.name, world.owner.name], heard);
 		assert.match(heard, /- \[\d+\] Ann answered the thread's question "Which one\? \[Light \/ Strong\]": Light/);
 		assert.equal(heard.split("finished a run").length, 2, heard);
 		assert.doesNotMatch(heard, /Hello yourself/);

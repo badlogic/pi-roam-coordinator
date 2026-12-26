@@ -1,7 +1,14 @@
 // A thread's run read off its entries (`readRun`), what an entry says (`spokenIn`), and the question behind a request
 // (`askedIn`). What people said is read off the entries themselves, never from the agent's account of it.
 
-import { type EpochMs, epochOf, NO_TIME } from "@earendil-works/pi-roam/v1";
+import {
+	type EpochMs,
+	epochOf,
+	NO_TIME,
+	Question as QuestionType,
+	type RequestId,
+	type SessionRequestRow,
+} from "@earendil-works/pi-roam/v1";
 import { inputAuthor, saidParts } from "@earendil-works/pi-roam/v1/harness";
 import type { EntryRecord } from "@earendil-works/pi-roam/v1/worker";
 import type { Asked, Question, Run, Said } from "./run.ts";
@@ -29,7 +36,10 @@ export type Source = {
 export type Read = Pick<Run, "said" | "asks" | "work" | "news"> & { readonly text: string };
 
 /** Reads a run's `entries`, the oldest first. */
-export async function readRun(entries: readonly EntryRecord[], source: Source): Promise<Read> {
+export async function readRun(
+	entries: readonly EntryRecord[],
+	source: Source & { request: (id: RequestId) => Promise<Pick<SessionRequestRow, "type" | "status">> },
+): Promise<Read> {
 	const said: Said[] = [];
 	const asks: Question[] = [];
 	let text = "";
@@ -38,8 +48,15 @@ export async function readRun(entries: readonly EntryRecord[], source: Source): 
 		const message = entry.model?.[0];
 		const author = inputAuthor(entry);
 		if (entry.kind === RAISED) {
-			const { text, cut } = (await askedIn(entry, source)) ?? UNKNOWN_WORDS;
-			asks.push({ request: requestIn(entry).request, text, cut });
+			const { request } = requestIn(entry);
+			const { type, status } = await source.request(request);
+			// A question waits for its reply in the history, even if already answered. Other cards can wake
+			// a tool directly, with no reply to come.
+			const question = type === QuestionType.name;
+			if (!question && status !== "open") continue;
+			const asked = question ? await askedIn(entry, source) : undefined;
+			const { text, cut } = asked ?? UNKNOWN_WORDS;
+			asks.push({ request, text, cut });
 		} else if (entry.kind === SETTLED) said.push(await settledIn(entry, source));
 		else if (author?.kind === "person") {
 			const kept = keepEnds(wordsOf(entry), WROTE_MAX);
@@ -64,7 +81,7 @@ const UNKNOWN_WORDS = { text: "", cut: true };
 
 /** What an entry of a question's holds, raised or settled. */
 type RequestData = {
-	readonly request: string;
+	readonly request: RequestId;
 	readonly toolCall?: string;
 	readonly status?: Extract<Said, { readonly kind: "settled" }>["status"];
 	readonly answer?: { readonly text: string };
@@ -133,8 +150,9 @@ function argsIn(details: unknown, toolCall: string): string | undefined {
  */
 function questionOf(args: string): Pick<Question, "text" | "cut"> {
 	try {
-		// Cast: checked by the ask tool before the call was made.
-		const { question, choices } = JSON.parse(args) as { readonly question: string; readonly choices?: string[] };
+		// A permission card can point at a tool other than ask.
+		const { question, choices } = JSON.parse(args) as { readonly question?: string; readonly choices?: string[] };
+		if (typeof question !== "string") return UNKNOWN_WORDS;
 		return { text: choices === undefined ? question : `${question} [${choices.join(" / ")}]`, cut: false };
 	} catch {
 		const start = /"question":"((?:[^"\\]|\\.)*)/.exec(args)?.[1] ?? "";
