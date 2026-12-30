@@ -42,6 +42,8 @@ agent makes one when asked to, where it may make places.
   a busy subagent too, but only what the coordinator starts or wakes is held back; what people start or write to always
   runs. Refused for want of room, the coordinator is told once there is some. The line under the name opens the limit
   and the goal, which every thread reads.
+- **On a phone** Chat, Threads and Context are three tabs, and the button at the top left, or a swipe from the left,
+  opens the sidebar: Home, the coordinator's chat in Coding, and all your coordinators.
 - **Set up** opens the place's Settings: models, machines, instructions and the rest are Roam's own. With a plugin
   installed that draws places and their settings, it may open there instead.
 

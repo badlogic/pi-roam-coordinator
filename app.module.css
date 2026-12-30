@@ -11,6 +11,46 @@
 	--head: calc(var(--semantic-dimension-size-large) + var(--semantic-dimension-space-padding-xx-small));
 }
 
+/* Where the phone's sidebar is swiped open: no box of its own, so what is in it lies as without it. */
+.within {
+	display: contents;
+}
+
+/* The phone's sidebar (phone-nav.tsx), as Coding's: below the window's title bar area, or, in a bar shared with the
+ * host, below the host's controls. */
+.nav {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	inline-size: min(20rem, 85vw);
+	block-size: 100dvh;
+	overflow: auto;
+	padding-inline: var(--semantic-dimension-space-padding-medium);
+	padding-block-start: max(
+		var(--semantic-dimension-space-padding-medium),
+		var(--safe-area-inset-top, 0px),
+		calc(var(--titlebar-area-y, 0px) + var(--titlebar-area-height, 0px))
+	);
+	padding-block-end: max(var(--semantic-dimension-space-padding-medium), var(--safe-area-inset-bottom, 0px));
+	border-radius: 0;
+}
+
+.belowBar {
+	inset-block-start: var(--safe-area-inset-top);
+	min-block-size: 0;
+}
+
+.belowBar .nav {
+	block-size: 100%;
+	padding-block-start: 0;
+}
+
+/* A touch target, as Coding's. */
+.navOpen {
+	inline-size: var(--semantic-dimension-size-x-large);
+	block-size: var(--semantic-dimension-size-x-large);
+}
+
 .title {
 	padding: var(--semantic-dimension-space-padding-small) var(--edge);
 	border-block-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-secondary);

@@ -1,3 +1,10 @@
+## [Unreleased]
+
+### Fixed
+
+- On a phone the app has a sidebar, opened by a button at the top left or a swipe, with Home, Coding and your
+  coordinators. In the Radius shell that spot was empty and a swipe did nothing.
+
 ## [0.2.0]
 
 ### Added

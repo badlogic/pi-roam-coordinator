@@ -1,6 +1,6 @@
 // The app (`badlogic.coordinator.app`). In a coordinated workspace, wherever it is: the chat with its coordinator beside
 // its threads (`workspace-screen.tsx`). At home, or at Pi: the coordinators the reader sees anywhere (`home.tsx`).
-// Anywhere else it says that it can't show the place.
+// Anywhere else it says that it can't show the place. Whatever shows, a phone has the app's sidebar (`phone-nav.tsx`).
 
 import { Container } from "@earendil-works/elanor-react";
 import { type SessionId, sessionOf } from "@earendil-works/pi-roam/v1";
@@ -10,12 +10,27 @@ import styles from "./app.module.css";
 import { CoordinatedWorkspace, CoordinatorApp } from "./contract.ts";
 import { GuestScreen } from "./guest.tsx";
 import { CoordinatorsHome } from "./home.tsx";
+import { PhoneNav } from "./phone-nav.tsx";
 import type { AppRoute, Focus } from "./route.ts";
 import { WorkspaceScreen } from "./workspace-screen.tsx";
 
 /** The app (see the file's head). */
-export function CoordinatorAppView({ path, focus, route }: AppProps<AppRoute>) {
-	const at = path.findLast(({ kind }) => kind === CoordinatedWorkspace.name);
+export function CoordinatorAppView(props: AppProps<AppRoute>) {
+	const at = props.path.findLast(({ kind }) => kind === CoordinatedWorkspace.name);
+	return (
+		<PhoneNav current={at?.present ? at.workspace : undefined}>
+			<Screen {...props} at={at} />
+		</PhoneNav>
+	);
+}
+
+/** What the address names, `at` the coordinated workspace it is in. */
+function Screen({
+	path,
+	focus,
+	route,
+	at,
+}: AppProps<AppRoute> & { readonly at: AppProps<AppRoute>["path"][number] | undefined }) {
 	if (at === undefined)
 		return path.length <= 1 && (focus === null || focus.kind === "workspace") ? (
 			<CoordinatorsHome />

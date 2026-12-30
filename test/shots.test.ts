@@ -1,10 +1,11 @@
 // The app in a browser on a real server with faux models, at desktop and phone width: a coordinator with threads that
 // ask, work, are done and resolved. What a person does there goes through the page: a question answered in the overview,
-// a thread opened, written to and resolved, and Back from each step. With `COORDINATOR_SHOTS` naming a folder it leaves
+// a thread opened, written to and resolved, the phone's sidebar, and Back from each step. With `COORDINATOR_SHOTS` naming a folder it leaves
 // screenshots there. Runs only with `CHROMIUM_BIN`.
 
 import assert from "node:assert/strict";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, MyMarks, type SessionId, withTicks } from "@earendil-works/pi-roam/v1";
@@ -217,6 +218,71 @@ describe("the app", () => {
 		await shot(b, "15-phone-home");
 	});
 
+	for (const shared of [false, true])
+		it(
+			`has a sidebar on a phone${shared ? ", its button in the host's slot of a shared bar" : ""}`,
+			BROWSER,
+			async () => {
+				const host = shared ? await phoneHost() : undefined;
+				try {
+					const world = await opened(PHONE, "light", host === undefined ? [] : [host]);
+					const tea = await coordinatorAnswering(world, ["Hi."]);
+					const other = await coordinatorAnswering(world, ["Hi."]);
+					const b = page.browser;
+					const composer = shown(`[data-transcript-session="${tea.session}"] [data-composer]`);
+					const gone = `document.querySelector("[data-coordinator-nav]") === null`;
+					const open = "[data-coordinator-nav-open]";
+					await page.open(`/at/w/${tea.place}`);
+					await b.wait(composer);
+					await b.wait(shown(open));
+					assert.equal(await b.evaluate(`document.querySelector("[data-shared-phone-bar]") !== null`), shared);
+					if (shared) assert.ok((await b.box(open)).x < 48, "in the host's left slot");
+
+					await b.click(open);
+					await b.wait(shown(`[data-coordinator-nav-place="${other.place}"]`));
+					await b.settled("[data-coordinator-nav]");
+					await shot(b, shared ? "17-phone-sidebar-shared" : "16-phone-sidebar");
+					await b.back();
+					await b.wait(gone);
+					await b.wait(composer);
+
+					await b.swipe(100, 300, 340, 305);
+					await b.wait(shown(`[data-coordinator-nav-place="${other.place}"]`));
+					await b.settled("[data-coordinator-nav]");
+					await b.click(`[data-coordinator-nav-place="${other.place}"]`);
+					await b.wait(shown(`[data-transcript-session="${other.session}"] [data-composer]`));
+					await b.wait(gone);
+
+					await b.click(open);
+					await b.settled("[data-coordinator-nav]");
+					await b.wait(
+						`document.querySelector("[data-coordinator-nav-coding]").getAttribute("href").includes(${JSON.stringify(other.session)})`,
+					);
+					await b.click("[data-coordinator-nav-coding]");
+					await b.wait(shown("[data-coding-rail-open]"));
+					await b.wait(`${gone} && document.querySelector("[data-coordinator-nav-open]") === null`);
+					await b.wait(shown("[data-coding-app] [data-composer]"));
+					assert.match(await b.evaluate<string>("location.pathname"), new RegExp(`${other.session}$`));
+					await b.back();
+					await b.wait(shown(open));
+					await b.click(open);
+					await b.settled("[data-coordinator-nav]");
+					await b.click("[data-coordinator-nav-home]");
+					await b.wait(shown(`[data-app-tile="badlogic.coordinator.tile"]`));
+
+					await page.open(`/at/w/${tea.place}`);
+					await b.wait(shown(open));
+					await b.click(open);
+					await b.settled("[data-coordinator-nav]");
+					await b.size(DESKTOP);
+					await b.wait(`${gone} && document.querySelector("[data-coordinator-nav-open]") === null`);
+					await b.wait(shown("[data-coordinator-overview], [data-coordinator-no-threads]"));
+				} finally {
+					if (host !== undefined) await rm(host, { recursive: true, force: true });
+				}
+			},
+		);
+
 	it("lists the coordinators at home, makes one there, and is on Home as a tile", BROWSER, async () => {
 		const world = await opened(DESKTOP, "dark");
 		const tea = await busy(world);
@@ -338,6 +404,39 @@ describe("the app", () => {
 		await b.wait(shown("[data-things-not-available]"));
 	});
 });
+
+/**
+ * A plugin standing in for a host that shares the phone's bar (the Radius shell): it names the slot left for the app's
+ * button, as the host bridge does from the shell's values.
+ */
+async function phoneHost(): Promise<string> {
+	const folder = await mkdtemp(join(tmpdir(), "coordinator-host-"));
+	const manifest = {
+		name: "test.phone-host",
+		version: "0.1.0",
+		title: "Phone host",
+		description: "A shared phone bar.",
+	};
+	await writeFile(join(folder, "plugin.json"), JSON.stringify({ ...manifest, requires: ["pi.chrome"] }));
+	await writeFile(
+		join(folder, "web.tsx"),
+		`import { defineFacet } from "@earendil-works/pi-roam/v1";
+import { HostPhoneRail } from "@earendil-works/pi-roam/v1/web/chrome";
+const area = {
+	"--safe-area-inset-top": "48px",
+	"--titlebar-area-x": "108px",
+	"--titlebar-area-y": "0px",
+	"--titlebar-area-width": "206px",
+	"--titlebar-area-height": "48px",
+};
+export default defineFacet((_host, self) => {
+	for (const [name, value] of Object.entries(area)) document.documentElement.style.setProperty(name, value);
+	self.contribute(HostPhoneRail, 8);
+});
+`,
+	);
+	return folder;
+}
 
 /** Saves the page as `<name>.png` in `COORDINATOR_SHOTS`, where that is given. */
 async function shot(b: Browser, name: string): Promise<void> {
